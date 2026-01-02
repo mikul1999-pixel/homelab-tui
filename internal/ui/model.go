@@ -67,11 +67,14 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
     var cmds []tea.Cmd
 
-    // First: global + system messages
+    // Global + system messages
     switch msg := msg.(type) {
-    case tea.KeyMsg:
-        // Global keys (view switching, quit, actions)
-        return m.handleKeyPress(msg)
+	case tea.KeyMsg:
+		handled, cmd := m.handleGlobalKey(msg)
+		if handled {
+			return m, cmd
+		}
+
 
     case tea.WindowSizeMsg:
         m.width = msg.Width
@@ -258,67 +261,74 @@ func (m *Model) clearError() {
 }
 
 // Global key handling (view switching, actions, quit)
-func (m *Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+// If handled == false, forward the key to submodels.
+func (m *Model) handleGlobalKey(msg tea.KeyMsg) (bool, tea.Cmd) {
     var cmds []tea.Cmd
 
     switch msg.String() {
-    case "ctrl+c", "q":
-        return m, tea.Quit
 
+    // Quit
+    case "ctrl+c", "q":
+        return true, tea.Quit
+
+    // Cycle views
     case "tab":
         m.currentView = (m.currentView + 1) % 4
         cmds = append(cmds, m.loadCurrentViewData())
+        return true, tea.Batch(cmds...)
 
+    // Tab switching
     case "1":
         m.currentView = ContainerListView
+        return true, nil
     case "2":
         m.currentView = DetailView
-        cmds = append(cmds, m.loadCurrentViewData())
+        return true, m.loadCurrentViewData()
     case "3":
         m.currentView = LogsView
-        cmds = append(cmds, m.loadCurrentViewData())
+        return true, m.loadCurrentViewData()
     case "4":
         m.currentView = SnapshotsView
-        cmds = append(cmds, m.fetchSnapshots())
+        return true, m.fetchSnapshots()
 
+    // Refresh
     case "r":
         cmds = append(cmds, m.fetchContainers())
         m.setStatus("Refreshing...", StatusInfo)
+        return true, tea.Batch(cmds...)
 
     // Container actions
-    case "s":
-        if container := m.selectedContainer(); container != nil {
+    case "s", "x", "t", "u", "c":
+        container := m.selectedContainer()
+        if container == nil {
+            return true, nil
+        }
+
+        switch msg.String() {
+        case "s":
             cmds = append(cmds, m.startContainer(container.Name))
             m.setStatus(fmt.Sprintf("Starting %s...", container.Name), StatusInfo)
-        }
-
-    case "x":
-        if container := m.selectedContainer(); container != nil {
+        case "x":
             cmds = append(cmds, m.stopContainer(container.Name))
             m.setStatus(fmt.Sprintf("Stopping %s...", container.Name), StatusInfo)
-        }
-
-    case "t":
-        if container := m.selectedContainer(); container != nil {
+        case "t":
             cmds = append(cmds, m.restartContainer(container.Name))
             m.setStatus(fmt.Sprintf("Restarting %s...", container.Name), StatusInfo)
-        }
-
-    case "u":
-        if container := m.selectedContainer(); container != nil {
+        case "u":
             cmds = append(cmds, m.updateContainer(container.Name))
             m.setStatus(fmt.Sprintf("Updating %s...", container.Name), StatusInfo)
-        }
-
-    case "c":
-        if container := m.selectedContainer(); container != nil {
+        case "c":
             cmds = append(cmds, m.createSnapshot(container.Name))
             m.setStatus(fmt.Sprintf("Creating snapshot of %s...", container.Name), StatusInfo)
         }
+
+        return true, tea.Batch(cmds...)
     }
 
-    return m, tea.Batch(cmds...)
+    // Not handled --> let submodels receive it
+    return false, nil
 }
+
 
 // Load data needed for the current view
 func (m *Model) loadCurrentViewData() tea.Cmd {
