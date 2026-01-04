@@ -1,396 +1,436 @@
 package ui
 
 import (
-    "fmt"
+	"fmt"
 
-    tea "github.com/charmbracelet/bubbletea"
-    "github.com/charmbracelet/lipgloss"
-    "github.com/mikul1999-pixel/homelab-tui/internal/api"
-    "github.com/mikul1999-pixel/homelab-tui/internal/config"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/mikul1999-pixel/homelab-tui/internal/api"
+	"github.com/mikul1999-pixel/homelab-tui/internal/config"
 )
 
-// View types
+// Tab types
 const (
-    ContainerListView = iota
-    DetailView
-    LogsView
-    SnapshotsView
+	OverviewTab = iota
+	ActionsTab
+	LogsTab
+	HistoryTab
+	SettingsTab
 )
 
-// Root Bubble Tea model
+// root Bubble Tea model
 type Model struct {
-    cfg         *config.Config
-    client      *api.Client
-    currentView int
-    width       int
-    height      int
-    err         error
-    statusMsg   string
-    statusType  StatusType
-
-    // Submodels
-    containerList *ContainerListModel
-    detailPane    *DetailPaneModel
-    logsPane      *LogsPaneModel
-    snapshotPane  *SnapshotPaneModel
-
-    // State
-    containers  []api.Container
-    selectedIdx int
-    ready       bool
+	cfg           *config.Config
+	client        *api.Client
+	currentTab    int
+    focusedOnList bool
+	width         int
+	height        int
+	err           error
+	statusMsg     string
+	statusType    StatusType
+	
+	// Two-pane layout models
+	containerList *CompactListModel
+	overviewPane  *OverviewPaneModel
+	actionsPane   *ActionsPaneModel
+	logsPane      *LogsPaneModel
+	historyPane   *HistoryPaneModel
+	settingsPane  *SettingsPaneModel
+	
+	// State
+	containers    []api.Container
+	selectedIdx   int
+	ready         bool
 }
 
-// Create a new root model
+// NewModel creates a new root model
 func NewModel(cfg *config.Config) *Model {
-    client := api.NewClient(cfg.APIURL, cfg.APITimeout)
-
-    return &Model{
-        cfg:           cfg,
-        client:        client,
-        currentView:   ContainerListView,
-        containerList: NewContainerListModel(),
-        detailPane:    NewDetailPaneModel(),
-        logsPane:      NewLogsPaneModel(),
-        snapshotPane:  NewSnapshotPaneModel(),
-    }
+	client := api.NewClient(cfg.APIURL, cfg.APITimeout)
+	
+	return &Model{
+		cfg:           cfg,
+		client:        client,
+		currentTab:    OverviewTab,
+        focusedOnList: true,
+		containerList: NewCompactListModel(),
+		overviewPane:  NewOverviewPaneModel(),
+		actionsPane:   NewActionsPaneModel(),
+		logsPane:      NewLogsPaneModel(),
+		historyPane:   NewHistoryPaneModel(),
+		settingsPane:  NewSettingsPaneModel(),
+	}
 }
 
-// Init the model
+// Init initializes the model
 func (m *Model) Init() tea.Cmd {
-    return tea.Batch(
-        m.fetchContainers(),
-        tea.EnterAltScreen,
-    )
+	return tea.Batch(
+		m.fetchContainers(),
+		tea.EnterAltScreen,
+	)
 }
 
-// Handle messages
+// Update handles messages
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-    var cmds []tea.Cmd
+	var cmd tea.Cmd
+	var cmds []tea.Cmd
 
-    // Global + system messages
-    switch msg := msg.(type) {
+	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		handled, cmd := m.handleGlobalKey(msg)
-		if handled {
-			return m, cmd
+		return m.handleKeyPress(msg)
+
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		m.ready = true
+		
+		// Two-pane layout: left list + right content (tabs)
+		listWidth := 25
+		contentWidth := msg.Width - listWidth - 2
+		contentHeight := msg.Height - 5 // Header + footer
+		
+		m.containerList.SetSize(listWidth, contentHeight)
+		m.overviewPane.SetSize(contentWidth, contentHeight)
+		m.actionsPane.SetSize(contentWidth, contentHeight)
+		m.logsPane.SetSize(contentWidth, contentHeight)
+		m.historyPane.SetSize(contentWidth, contentHeight)
+		m.settingsPane.SetSize(contentWidth, contentHeight)
+
+	case ContainersLoadedMsg:
+		m.containers = msg.Containers
+		m.containerList.SetContainers(msg.Containers)
+		m.clearError()
+		
+		// Load data for first container if available
+		if len(msg.Containers) > 0 {
+			m.selectedIdx = 0
+			cmds = append(cmds, m.loadDataForSelectedContainer())
 		}
 
+	case ContainerDetailsLoadedMsg:
+		m.overviewPane.SetDetails(msg.Details)
+		m.actionsPane.SetDetails(msg.Details)
 
-    case tea.WindowSizeMsg:
-        m.width = msg.Width
-        m.height = msg.Height
-        m.ready = true
+	case ContainerStatsLoadedMsg:
+		m.overviewPane.SetStats(msg.Stats)
 
-        // Update submodels with new size
-        height := msg.Height - 8
-        m.containerList.SetSize(msg.Width, height)
-        m.detailPane.SetSize(msg.Width, height)
-        m.logsPane.SetSize(msg.Width, height)
-        m.snapshotPane.SetSize(msg.Width, height)
+	case LogsLoadedMsg:
+		m.logsPane.SetLogs(msg.Response)
 
-    case ContainersLoadedMsg:
-        m.containers = msg.Containers
-        m.containerList.SetContainers(msg.Containers)
-        m.clearError()
+	case HistoryLoadedMsg:
+		m.historyPane.SetHistory(msg.Response)
 
-        // Load details for first container if available
-        if len(msg.Containers) > 0 {
-            m.selectedIdx = 0
-            cmds = append(cmds, m.fetchContainerDetails(msg.Containers[0].Name))
-        }
+	case HealthLoadedMsg:
+		m.overviewPane.SetHealth(msg.Health)
 
-    case ContainerDetailsLoadedMsg:
-        m.detailPane.SetDetails(msg.Details)
-        // Fetch stats and history
-        if msg.Details != nil {
-            cmds = append(cmds, m.fetchContainerStats(msg.Details.Name))
-            cmds = append(cmds, m.fetchHistory(msg.Details.Name))
-        }
+	case AutoUpdateConfigLoadedMsg:
+		m.settingsPane.SetAutoUpdateConfig(msg.Config)
 
-    case ContainerStatsLoadedMsg:
-        m.detailPane.SetStats(msg.Stats)
+	case ActionCompleteMsg:
+		m.setStatus(fmt.Sprintf("✓ %s: %s", msg.Action, msg.ContainerName), StatusSuccess)
+		cmds = append(cmds, m.fetchContainers())
+		if m.selectedContainer() != nil {
+			cmds = append(cmds, m.loadDataForSelectedContainer())
+		}
 
-    case LogsLoadedMsg:
-        m.logsPane.SetLogs(msg.Response)
+	case ErrorMsg:
+		m.err = msg.Err
 
-    case SnapshotsLoadedMsg:
-        m.snapshotPane.SetSnapshots(msg.Snapshots)
+	case StatusMsg:
+		m.setStatus(msg.Message, msg.Type)
 
-    case HistoryLoadedMsg:
-        m.detailPane.SetHistory(msg.Response)
+	case ClearErrorMsg:
+		m.clearError()
 
-    case ActionCompleteMsg:
-        m.setStatus(fmt.Sprintf("✓ %s: %s", msg.Action, msg.ContainerName), StatusSuccess)
-        // Refresh containers and details
-        cmds = append(cmds, m.fetchContainers())
-        if c := m.selectedContainer(); c != nil {
-            cmds = append(cmds, m.fetchContainerDetails(c.Name))
-        }
+	case RefreshMsg:
+		cmds = append(cmds, m.fetchContainers())
+	}
 
-    case ErrorMsg:
-        m.err = msg.Err
+	// Update container list (always active)
+	var newList tea.Model
+	newList, cmd = m.containerList.Update(msg)
+	m.containerList = newList.(*CompactListModel)
+	cmds = append(cmds, cmd)
+	
+	// Check if selection changed in list
+	if m.containerList.SelectedIndex() != m.selectedIdx {
+		m.selectedIdx = m.containerList.SelectedIndex()
+		cmds = append(cmds, m.loadDataForSelectedContainer())
+	}
 
-    case StatusMsg:
-        m.setStatus(msg.Message, msg.Type)
+	// Update current tab pane
+    cmd = m.delegateToTab(msg)
+    cmds = append(cmds, cmd)
 
-    case ClearErrorMsg:
-        m.clearError()
-
-    case RefreshMsg:
-        cmds = append(cmds, m.fetchContainers())
-
-    case SelectContainerMsg:
-        // Find and select container by name
-        for i, c := range m.containers {
-            if c.Name == msg.Name {
-                m.selectedIdx = i
-                cmds = append(cmds, m.fetchContainerDetails(c.Name))
-                break
-            }
-        }
-    }
-
-    // Forward to current submodel
-    cmds = append(cmds, m.updateActiveSubmodel(msg)...)
-
-    return m, tea.Batch(cmds...)
+	return m, tea.Batch(cmds...)
 }
 
-// Render the UI
+// View renders the UI
 func (m *Model) View() string {
-    if !m.ready {
-        return "Loading..."
+	if !m.ready {
+		return "Loading..."
+	}
+
+	header := m.renderHeader()
+	footer := m.renderFooter()
+
+    // left/right focus indicator
+    var focusLeft string
+    if m.focusedOnList == true {
+        focusLeft = AccentLabelStyle.Render(fmt.Sprintf("[h]"))
+    } else {
+        focusLeft = MutedValueStyle.Render(fmt.Sprintf(" h "))
     }
-
-    header := m.renderHeader()
-    footer := m.renderFooter()
-
-    // Active content
-    var content string
-    switch m.currentView {
-    case ContainerListView:
-        content = m.containerList.View()
-    case DetailView:
-        content = m.detailPane.View()
-    case LogsView:
-        content = m.logsPane.View()
-    case SnapshotsView:
-        content = m.snapshotPane.View()
+    var focusRight string
+    if m.focusedOnList == false {
+        focusRight = AccentLabelStyle.Render(fmt.Sprintf("[l]"))
+    } else {
+        focusRight = MutedValueStyle.Render(fmt.Sprintf(" l "))
     }
+    focus := focusLeft + "|" + focusRight
+	
+	// Two-pane layout
+	// leftPane := m.containerList.View()
+	leftList := m.containerList.View()
+    leftPane := lipgloss.JoinVertical(
+		lipgloss.Right,
+		leftList,
+		focus,
+	)
+	
+	var rightPane string
+	switch m.currentTab {
+	case OverviewTab:
+		rightPane = m.overviewPane.View()
+	case ActionsTab:
+		rightPane = m.actionsPane.View()
+	case LogsTab:
+		rightPane = m.logsPane.View()
+	case HistoryTab:
+		rightPane = m.historyPane.View()
+	case SettingsTab:
+		rightPane = m.settingsPane.View()
+	}
+	
+	// Combine panes horizontally
+    content := lipgloss.NewStyle().
+        Width(m.width).
+        Height(m.height - lipgloss.Height(header) - lipgloss.Height(footer)).
+        Render(lipgloss.JoinHorizontal(
+            lipgloss.Top,
+            leftPane,
+            rightPane,
+        ))
 
-    return lipgloss.JoinVertical(
-        lipgloss.Left,
-        header,
-        content,
-        footer,
-    )
+    // Stack header & footer
+    ui := lipgloss.JoinVertical(
+		lipgloss.Left,
+		header,
+		content,
+		footer,
+	)
+
+    return lipgloss.NewStyle().
+        Width(m.width).
+        Height(m.height).
+        Padding(0).
+        Align(lipgloss.Left, lipgloss.Top).
+        Render(ui)
 }
 
-// Render the header with title and tabs
+// renderHeader renders the header with tabs
 func (m *Model) renderHeader() string {
-    title := TitleStyle.Render("🐳 Homelab Docker Manager")
-
-    tabs := []string{"Containers", "Details", "Logs", "Snapshots"}
-    var tabViews []string
-
-    for i, tab := range tabs {
-        if i == m.currentView {
-            tabViews = append(tabViews, ActiveTabStyle.Render(fmt.Sprintf("%d. %s", i+1, tab)))
-        } else {
-            tabViews = append(tabViews, InactiveTabStyle.Render(fmt.Sprintf("%d. %s", i+1, tab)))
-        }
-    }
-
-    tabBar := lipgloss.JoinHorizontal(lipgloss.Left, tabViews...)
-    headerStyle := HeaderStyle.Copy().Width(m.width)
-
-    return headerStyle.Render(
-        lipgloss.JoinVertical(
-            lipgloss.Left,
-            title,
-            tabBar,
-        ),
-    )
+    title := TitleStyle.
+	    Render("🐳 Homelab Docker Manager")
+	
+	// Tab names
+	tabs := []string{"Overview", "Actions", "Logs", "History", "Settings"}
+	var tabViews []string
+	
+	for i, tab := range tabs {
+		if i == m.currentTab {
+			tabViews = append(tabViews, ActiveTabStyle.Render(fmt.Sprintf("<%d. %s>", i+1, tab)))
+		} else {
+			tabViews = append(tabViews, InactiveTabStyle.Render(fmt.Sprintf("%d. %s", i+1, tab)))
+		}
+	}
+	
+	tabBar := lipgloss.JoinHorizontal(lipgloss.Left, tabViews...)
+	
+	headerStyle := HeaderStyle.Width(m.width)
+	
+	return headerStyle.Render(
+		lipgloss.JoinVertical(
+			lipgloss.Left,
+			title,
+			tabBar,
+		),
+	)
 }
 
-// Render the footer with help text or error
+// renderFooter renders the footer with help text or error
 func (m *Model) renderFooter() string {
-    style := FooterStyle.Copy().Width(m.width)
-
-    if m.err != nil {
-        return ErrorFooterStyle.Copy().Width(m.width).Render(fmt.Sprintf("Error: %v", m.err))
-    }
-
-    if m.statusMsg != "" {
-        var statusStyle lipgloss.Style
-        switch m.statusType {
-        case StatusSuccess:
-            statusStyle = style.Copy().Foreground(ColorSuccess)
-        case StatusWarning:
-            statusStyle = style.Copy().Foreground(ColorWarning)
-        case StatusError:
-            statusStyle = style.Copy().Foreground(ColorError)
-        default:
-            statusStyle = style.Copy().Foreground(ColorInfo)
-        }
-        return statusStyle.Render(m.statusMsg)
-    }
-
-    keys := "q: quit • r: refresh • tab/1-4: switch view • ↑/↓: navigate"
-    return style.Render(keys)
+	style := FooterStyle.Copy().Width(m.width)
+	
+	if m.err != nil {
+		return ErrorFooterStyle.Copy().Width(m.width).Render(fmt.Sprintf("Error: %v", m.err))
+	}
+	
+	if m.statusMsg != "" {
+		var statusStyle lipgloss.Style
+		switch m.statusType {
+		case StatusSuccess:
+			statusStyle = style.Copy().Foreground(ColorSuccess)
+		case StatusWarning:
+			statusStyle = style.Copy().Foreground(ColorWarning)
+		case StatusError:
+			statusStyle = style.Copy().Foreground(ColorError)
+		default:
+			statusStyle = style.Copy().Foreground(ColorInfo)
+		}
+		return statusStyle.Render(m.statusMsg)
+	}
+	
+	keys := "q: quit • r: refresh • 1-5: tabs"
+	return style.Render(keys)
 }
 
-// ---- Helpers ----
+// Helper methods
 
 func (m *Model) selectedContainer() *api.Container {
-    if m.selectedIdx >= 0 && m.selectedIdx < len(m.containers) {
-        return &m.containers[m.selectedIdx]
-    }
-    return nil
+	if m.selectedIdx >= 0 && m.selectedIdx < len(m.containers) {
+		return &m.containers[m.selectedIdx]
+	}
+	return nil
 }
 
 func (m *Model) setStatus(msg string, statusType StatusType) {
-    m.statusMsg = msg
-    m.statusType = statusType
-    m.err = nil
+	m.statusMsg = msg
+	m.statusType = statusType
+	m.err = nil
 }
 
 func (m *Model) clearError() {
-    m.err = nil
-    m.statusMsg = ""
+	m.err = nil
+	m.statusMsg = ""
 }
 
-// Global key handling (view switching, actions, quit)
-// If handled == false, forward the key to submodels.
-func (m *Model) handleGlobalKey(msg tea.KeyMsg) (bool, tea.Cmd) {
-    var cmds []tea.Cmd
-
+func (m *Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
     switch msg.String() {
-
-    // Quit
     case "ctrl+c", "q":
-        return true, tea.Quit
+        return m, tea.Quit
 
-    // Cycle views
+    // Focus Left
+    case "h":
+        m.focusedOnList = true
+        return m, nil
+
+    // Focus Right
+    case "l":
+        m.focusedOnList = false
+        return m, nil
+
     case "tab":
-        m.currentView = (m.currentView + 1) % 4
-        cmds = append(cmds, m.loadCurrentViewData())
-        return true, tea.Batch(cmds...)
+        m.currentTab = (m.currentTab + 1) % 5
+        m.focusedOnList = false // Auto-focus right on tab
+        return m, m.loadCurrentTabData()
 
-    // Tab switching
-    case "1":
-        m.currentView = ContainerListView
-        return true, nil
-    case "2":
-        m.currentView = DetailView
-        return true, m.loadCurrentViewData()
-    case "3":
-        m.currentView = LogsView
-        return true, m.loadCurrentViewData()
-    case "4":
-        m.currentView = SnapshotsView
-        return true, m.fetchSnapshots()
+    case "shift+tab":
+        m.currentTab = (m.currentTab - 1 + 5) % 5
+        m.focusedOnList = false
+        return m, m.loadCurrentTabData()
 
-    // Refresh
+    case "1", "2", "3", "4", "5":
+        m.currentTab = int(msg.String()[0] - '1')
+        m.focusedOnList = false
+        return m, m.loadCurrentTabData()
+
     case "r":
-        cmds = append(cmds, m.fetchContainers())
         m.setStatus("Refreshing...", StatusInfo)
-        return true, tea.Batch(cmds...)
-
-    // Container actions
-    case "s", "x", "t", "u", "c":
-        container := m.selectedContainer()
-        if container == nil {
-            return true, nil
-        }
-
-        switch msg.String() {
-        case "s":
-            cmds = append(cmds, m.startContainer(container.Name))
-            m.setStatus(fmt.Sprintf("Starting %s...", container.Name), StatusInfo)
-        case "x":
-            cmds = append(cmds, m.stopContainer(container.Name))
-            m.setStatus(fmt.Sprintf("Stopping %s...", container.Name), StatusInfo)
-        case "t":
-            cmds = append(cmds, m.restartContainer(container.Name))
-            m.setStatus(fmt.Sprintf("Restarting %s...", container.Name), StatusInfo)
-        case "u":
-            cmds = append(cmds, m.updateContainer(container.Name))
-            m.setStatus(fmt.Sprintf("Updating %s...", container.Name), StatusInfo)
-        case "c":
-            cmds = append(cmds, m.createSnapshot(container.Name))
-            m.setStatus(fmt.Sprintf("Creating snapshot of %s...", container.Name), StatusInfo)
-        }
-
-        return true, tea.Batch(cmds...)
-    }
-
-    // Not handled --> let submodels receive it
-    return false, nil
-}
-
-
-// Load data needed for the current view
-func (m *Model) loadCurrentViewData() tea.Cmd {
-    var cmds []tea.Cmd
-
-    container := m.selectedContainer()
-    if container == nil {
-        return nil
-    }
-
-    switch m.currentView {
-    case DetailView:
-        cmds = append(cmds, m.fetchContainerDetails(container.Name))
-    case LogsView:
-        cmds = append(cmds, m.fetchLogs(container.Name, m.cfg.LogTailLines))
-    }
-
-    return tea.Batch(cmds...)
-}
-
-// Update the active submodel and collect cmds
-func (m *Model) updateActiveSubmodel(msg tea.Msg) []tea.Cmd {
-    var cmds []tea.Cmd
-    var cmd tea.Cmd
-
-    switch m.currentView {
-    case ContainerListView:
-        var newList tea.Model
-        newList, cmd = m.containerList.Update(msg)
-        m.containerList = newList.(*ContainerListModel)
-        cmds = append(cmds, cmd)
-
-        // Check if selection changed
-        if m.containerList.SelectedIndex() != m.selectedIdx && m.containerList.SelectedIndex() >= 0 {
-            m.selectedIdx = m.containerList.SelectedIndex()
-            if m.selectedIdx < len(m.containers) {
-                cmds = append(cmds, m.fetchContainerDetails(m.containers[m.selectedIdx].Name))
+        return m, m.fetchContainers()
+    
+    default:
+        // Delegate to tabs
+        if m.focusedOnList {
+            var newList tea.Model
+            var cmd tea.Cmd
+            newList, cmd = m.containerList.Update(msg)
+            m.containerList = newList.(*CompactListModel)
+            
+            // Reload right-side data if list selection changed
+            if m.containerList.SelectedIndex() != m.selectedIdx {
+                m.selectedIdx = m.containerList.SelectedIndex()
+                return m, tea.Batch(cmd, m.loadDataForSelectedContainer())
             }
+            return m, cmd
         }
 
-    case DetailView:
-        var newDetail tea.Model
-        newDetail, cmd = m.detailPane.Update(msg)
-        m.detailPane = newDetail.(*DetailPaneModel)
-        cmds = append(cmds, cmd)
-
-    case LogsView:
-        var newLogs tea.Model
-        newLogs, cmd = m.logsPane.Update(msg)
-        m.logsPane = newLogs.(*LogsPaneModel)
-        cmds = append(cmds, cmd)
-
-    case SnapshotsView:
-        var newSnaps tea.Model
-        newSnaps, cmd = m.snapshotPane.Update(msg)
-        m.snapshotPane = newSnaps.(*SnapshotPaneModel)
-        cmds = append(cmds, cmd)
+        return m, m.delegateToTab(msg)
     }
-
-    return cmds
 }
 
+func (m *Model) delegateToTab(msg tea.Msg) tea.Cmd {
+    var cmd tea.Cmd
+    var newModel tea.Model
+
+    switch m.currentTab {
+    case OverviewTab:
+        newModel, cmd = m.overviewPane.Update(msg)
+        m.overviewPane = newModel.(*OverviewPaneModel)
+    case ActionsTab:
+        newModel, cmd = m.actionsPane.Update(msg)
+        m.actionsPane = newModel.(*ActionsPaneModel)
+    case LogsTab:
+        newModel, cmd = m.logsPane.Update(msg)
+        m.logsPane = newModel.(*LogsPaneModel)
+    case HistoryTab:
+        newModel, cmd = m.historyPane.Update(msg)
+        m.historyPane = newModel.(*HistoryPaneModel)
+    case SettingsTab:
+        newModel, cmd = m.settingsPane.Update(msg)
+        m.settingsPane = newModel.(*SettingsPaneModel)
+    }
+    return cmd
+}
+
+func (m *Model) loadDataForSelectedContainer() tea.Cmd {
+	container := m.selectedContainer()
+	if container == nil {
+		return nil
+	}
+	
+	var cmds []tea.Cmd
+	
+	// Always fetch details and stats for overview
+	cmds = append(cmds, m.fetchContainerDetails(container.Name))
+	cmds = append(cmds, m.fetchContainerStats(container.Name))
+    cmds = append(cmds, m.fetchHealth(container.Name))
+	
+	// Load tab-specific data
+	cmds = append(cmds, m.loadCurrentTabData())
+	
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) loadCurrentTabData() tea.Cmd {
+	container := m.selectedContainer()
+	if container == nil {
+		return nil
+	}
+	
+	var cmds []tea.Cmd
+	
+	switch m.currentTab {
+	case LogsTab:
+		cmds = append(cmds, m.fetchLogs(container.Name, m.cfg.LogTailLines))
+	case HistoryTab:
+		cmds = append(cmds, m.fetchHistory(container.Name))
+	case SettingsTab:
+		cmds = append(cmds, m.fetchAutoUpdateConfig(container.Name))
+	}
+	
+	return tea.Batch(cmds...)
+}
 
 // API command wrappers
 
@@ -434,16 +474,6 @@ func (m *Model) fetchLogs(name string, tail int) tea.Cmd {
 	}
 }
 
-func (m *Model) fetchSnapshots() tea.Cmd {
-	return func() tea.Msg {
-		snapshots, err := m.client.ListSnapshots()
-		if err != nil {
-			return ErrorMsg{err}
-		}
-		return SnapshotsLoadedMsg{Snapshots: snapshots}
-	}
-}
-
 func (m *Model) fetchHistory(name string) tea.Cmd {
 	return func() tea.Msg {
 		history, err := m.client.GetHistory(name)
@@ -454,47 +484,22 @@ func (m *Model) fetchHistory(name string) tea.Cmd {
 	}
 }
 
-func (m *Model) startContainer(name string) tea.Cmd {
+func (m *Model) fetchHealth(name string) tea.Cmd {
 	return func() tea.Msg {
-		if err := m.client.StartContainer(name); err != nil {
+		health, err := m.client.CheckHealth(name)
+		if err != nil {
 			return ErrorMsg{err}
 		}
-		return ActionCompleteMsg{Action: "Started", ContainerName: name}
+		return HealthLoadedMsg{Health: health}
 	}
 }
 
-func (m *Model) stopContainer(name string) tea.Cmd {
+func (m *Model) fetchAutoUpdateConfig(name string) tea.Cmd {
 	return func() tea.Msg {
-		if err := m.client.StopContainer(name); err != nil {
+		config, err := m.client.GetAutoUpdateConfig(name)
+		if err != nil {
 			return ErrorMsg{err}
 		}
-		return ActionCompleteMsg{Action: "Stopped", ContainerName: name}
-	}
-}
-
-func (m *Model) restartContainer(name string) tea.Cmd {
-	return func() tea.Msg {
-		if err := m.client.RestartContainer(name); err != nil {
-			return ErrorMsg{err}
-		}
-		return ActionCompleteMsg{Action: "Restarted", ContainerName: name}
-	}
-}
-
-func (m *Model) updateContainer(name string) tea.Cmd {
-	return func() tea.Msg {
-		if err := m.client.UpdateContainer(name); err != nil {
-			return ErrorMsg{err}
-		}
-		return ActionCompleteMsg{Action: "Updated", ContainerName: name}
-	}
-}
-
-func (m *Model) createSnapshot(name string) tea.Cmd {
-	return func() tea.Msg {
-		if err := m.client.CreateSnapshot(name); err != nil {
-			return ErrorMsg{err}
-		}
-		return ActionCompleteMsg{Action: "Snapshot created", ContainerName: name}
+		return AutoUpdateConfigLoadedMsg{Config: config}
 	}
 }

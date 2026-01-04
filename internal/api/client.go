@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"net/http"
 	"time"
 )
@@ -24,6 +25,54 @@ func NewClient(baseURL string, timeout time.Duration) *Client {
 		},
 	}
 }
+
+// ---- helpers ----
+
+func ExtractRepo(s string) string {
+    // strip digest if present
+    if i := strings.Index(s, "@"); i != -1 {
+        s = s[:i]
+    }
+
+    // strip tag if present
+    if i := strings.Index(s, ":"); i != -1 {
+        s = s[:i]
+    }
+
+    return s
+}
+
+func ExtractTag(s string) string {
+    if i := strings.Index(s, ":"); i != -1 {
+        s = s[i+1:]
+    }
+
+    return s
+}
+
+func ExtractDigest(s string) string {
+    if i := strings.Index(s, "@"); i != -1 {
+        s = s[i+1:]
+    }
+
+    return s
+}
+
+func ExtractTagOrDigest(s string) string {
+    // extract digest if present
+    if i := strings.Index(s, "@"); i != -1 {
+        s = s[i+1:]
+    }
+
+    // extract tag if present
+    if i := strings.Index(s, ":"); i != -1 {
+        s = s[i+1:]
+    }
+
+    return s
+}
+
+// ---- API pulls ----
 
 // HTTP request and handle errors
 func (c *Client) doRequest(method, path string, body io.Reader) (*http.Response, error) {
@@ -95,6 +144,18 @@ func (c *Client) GetContainer(name string) (*ContainerDetails, error) {
 	}
 
 	return &details, nil
+}
+
+// Parse out http port
+func (c *ContainerDetails) GetIPv4HostPort() string {
+    for _, bindings := range c.Ports {
+        for _, b := range bindings {
+            if b.HostIP != "::" { // ignore IPv6
+                return b.HostPort
+            }
+        }
+    }
+    return ""
 }
 
 // Resource usage stats for a container

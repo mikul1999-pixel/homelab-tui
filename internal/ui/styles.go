@@ -26,49 +26,110 @@ var (
 // Styles
 var (
 	TitleStyle = lipgloss.NewStyle().
+			Width(70).
 			Foreground(ColorText).
 			Background(ColorPrimary).
-			Bold(true).
+			Align(lipgloss.Left).
+			MarginLeft(1).
 			Padding(0, 1)
 
 	HeaderStyle = lipgloss.NewStyle().
-			Width(100).
-			Background(ColorBg)
+			Width(100)
+
+	ContainerHeaderStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(ColorPrimary).
+			Align(lipgloss.Center).
+			BorderStyle(lipgloss.NormalBorder()).
+			BorderBottom(true).
+			BorderForeground(ColorBorder)
+
+	TabTitleStyle = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(ColorText).
+		MarginTop(1).
+		Padding(0, 0)
+		
+	TabContainerStyle = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(ColorAccent).
+		MarginTop(1).
+		Padding(0, 0)
+
+	ContainerFooterStyle = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Align(lipgloss.Center).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderTop(true).
+		BorderForeground(ColorBorder)
+
+	DefaultContainerStyle = lipgloss.NewStyle().
+			Foreground(ColorMuted).
+			Strikethrough(true).
+			Padding(0, 1)
+
+	SelectedContainerStyle = lipgloss.NewStyle().
+			// Foreground(ColorText).
+			// Background(ColorSecondary).
+			Foreground(ColorAccent).
+			Bold(true).
+			Faint(true).
+			Padding(0, 1)
+
+	ContainerPaneStyle = lipgloss.NewStyle().
+			BorderStyle(lipgloss.RoundedBorder()).
+			BorderForeground(ColorPrimary)
+	
+	VerticalDividerStyle = lipgloss.NewStyle().
+			Foreground(ColorMuted).
+			PaddingLeft(1).
+			PaddingRight(1)
 
 	ActiveTabStyle = lipgloss.NewStyle().
 			Padding(0, 2).
-			Foreground(ColorText).
-			Background(ColorSecondary).
+			Foreground(ColorSecondary).
+			BorderForeground(ColorSecondary).
 			Bold(true)
 
 	InactiveTabStyle = lipgloss.NewStyle().
 				Padding(0, 2).
-				Foreground(ColorText).
-				Background(ColorBorder)
+				Foreground(ColorText)
+
+	FocusedPaneStyle = lipgloss.NewStyle()
+
+	UnfocusedPaneStyle = lipgloss.NewStyle().
+			Faint(true)
 
 	FooterStyle = lipgloss.NewStyle().
 			Foreground(ColorMuted).
-			Background(ColorBg).
 			Padding(0, 1)
 
 	ErrorFooterStyle = lipgloss.NewStyle().
 				Foreground(ColorError).
-				Background(ColorBg).
 				Padding(0, 1)
 
-	// Container styles
+	// Pane styles
 	BorderedBoxStyle = lipgloss.NewStyle().
 				BorderStyle(lipgloss.RoundedBorder()).
 				BorderForeground(ColorPrimary).
-				Padding(1, 2).
-				MarginTop(1)
+				Padding(0, 0)
+
+	NoBorderBoxStyle = lipgloss.NewStyle().
+				Padding(0, 0)
 
 	LabelStyle = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(ColorSecondary)
 
+	AccentLabelStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(ColorAccent)
+
 	ValueStyle = lipgloss.NewStyle().
 			Foreground(ColorText)
+
+	MutedValueStyle = lipgloss.NewStyle().
+			Foreground(ColorMuted)
 
 	SectionTitleStyle = lipgloss.NewStyle().
 				Bold(true).
@@ -82,8 +143,7 @@ var (
 
 	EmptyStyle = lipgloss.NewStyle().
 			Foreground(ColorMuted).
-			MarginTop(2).
-			MarginLeft(2)
+			Align(lipgloss.Center, lipgloss.Center)
 
 	// Status styles
 	StatusRunningStyle = lipgloss.NewStyle().
@@ -97,6 +157,14 @@ var (
 	StatusPausedStyle = lipgloss.NewStyle().
 				Bold(true).
 				Foreground(ColorWarning)
+
+	StatusRestartStyle = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(ColorAccent)
+
+	StatusOtherStyle = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(ColorText)
 
 	// Health styles
 	HealthyStyle = lipgloss.NewStyle().
