@@ -187,10 +187,13 @@ func (m *Model) View() string {
     } else {
         focusRight = MutedValueStyle.Render(fmt.Sprintf(" l "))
     }
-    focus := focusLeft + "|" + focusRight
+	gap := lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorBgDark).
+		Render("|")
+    focus := focusLeft + gap + focusRight
 	
 	// Two-pane layout
-	// leftPane := m.containerList.View()
 	leftList := m.containerList.View()
     leftPane := lipgloss.JoinVertical(
 		lipgloss.Right,
@@ -235,13 +238,17 @@ func (m *Model) View() string {
         Height(m.height).
         Padding(0).
         Align(lipgloss.Left, lipgloss.Top).
+        Background(ColorBgDark).
         Render(ui)
 }
 
 // renderHeader renders the header with tabs
 func (m *Model) renderHeader() string {
+	versionNumber := "0.1.1"
+
+
     title := TitleStyle.
-	    Render("🐳 Homelab Docker Manager")
+	    Render(fmt.Sprintf("Homelab Manager %s", versionNumber))
 	
 	// Tab names
 	tabs := []string{"Overview", "Actions", "Logs", "History", "Settings"}
@@ -249,21 +256,22 @@ func (m *Model) renderHeader() string {
 	
 	for i, tab := range tabs {
 		if i == m.currentTab {
-			tabViews = append(tabViews, ActiveTabStyle.Render(fmt.Sprintf("<%d. %s>", i+1, tab)))
+			tabViews = append(tabViews, ActiveTabStyle.Render(fmt.Sprintf("%s [%d]", tab, i+1)))
 		} else {
-			tabViews = append(tabViews, InactiveTabStyle.Render(fmt.Sprintf("%d. %s", i+1, tab)))
+			tabViews = append(tabViews, InactiveTabStyle.Render(fmt.Sprintf("%s [%d]", tab, i+1)))
 		}
 	}
 	
 	tabBar := lipgloss.JoinHorizontal(lipgloss.Left, tabViews...)
+	titleBar := lipgloss.JoinHorizontal(lipgloss.Left, title, tabBar)
 	
 	headerStyle := HeaderStyle.Width(m.width)
 	
 	return headerStyle.Render(
 		lipgloss.JoinVertical(
 			lipgloss.Left,
-			title,
-			tabBar,
+			titleBar,
+			" ",
 		),
 	)
 }

@@ -31,14 +31,19 @@ func (m *ActionsPaneModel) Init() tea.Cmd {
 }
 
 func (m *ActionsPaneModel) SetSize(width, height int) {
-	m.width = width
-	m.height = height
-	m.viewport = viewport.New(width-4, height-2)
-	m.ready = true
-	
-	if m.details != nil {
-		m.viewport.SetContent(m.renderContent())
-	}
+    m.width = width
+    m.height = height
+    m.viewport = viewport.New(width-4, height-2)
+    
+    m.viewport.Style = lipgloss.NewStyle().
+        Background(ColorBgDark).		
+		Padding(0)
+    
+    m.ready = true
+    
+    if m.details != nil {
+        m.viewport.SetContent(m.renderContent())
+    }
 }
 
 func (m *ActionsPaneModel) SetDetails(details *api.ContainerDetails) {
@@ -55,11 +60,15 @@ func (m *ActionsPaneModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *ActionsPaneModel) View() string {
-	if m.details == nil {
-		return m.renderEmpty()
-	}
-
-	return m.viewport.View()
+    if m.details == nil {
+        return m.renderEmpty()
+    }
+    
+    return lipgloss.NewStyle().
+        Background(ColorBgDark).
+        Width(m.width).
+        Height(m.height).
+        Render(m.viewport.View())
 }
 
 func (m *ActionsPaneModel) renderContent() string {

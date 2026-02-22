@@ -56,33 +56,21 @@ func (m *OverviewPaneModel) View() string {
 	var b strings.Builder
 	
 	// Container header
-	headerStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(ColorText).
-		Padding(0, 0).
-		MarginTop(1).
-		Width(m.width - 2)
-
-	subheaderStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(ColorMuted).
-		Padding(0, 0).
-		MarginTop(0).
+	subheaderStyle := TabSubtitleStyle.
 		Width(m.width - 2)
 	
-	header := fmt.Sprintf("service: %s", m.details.Name)
-	b.WriteString(headerStyle.Render(header))
+	b.WriteString(renderTabHeader(m.details.Name, "service:"))
 	b.WriteString("\n")
 
-	hostURL := fmt.Sprintf("hosted: localhost:%s", m.details.GetIPv4HostPort())
+	hostURL := fmt.Sprintf(" hosted: localhost:%s", m.details.GetIPv4HostPort())
 	b.WriteString(subheaderStyle.Render(hostURL))
 	b.WriteString("\n")
 
-	imageRepo := fmt.Sprintf("repo: %s", api.ExtractRepo(m.details.Image))
+	imageRepo := fmt.Sprintf(" repo: %s", api.ExtractRepo(m.details.Image))
 	b.WriteString(subheaderStyle.Render(imageRepo))
 	b.WriteString("\n")
 
-	imageID := fmt.Sprintf("digest: %s", m.details.ImageID)
+	imageID := fmt.Sprintf(" digest: %s", m.details.ImageID)
 	b.WriteString(subheaderStyle.Render(imageID))
 	b.WriteString("\n")
 
@@ -115,7 +103,8 @@ func (m *OverviewPaneModel) View() string {
 	
 	// Wrap in container
 	contentStyle := lipgloss.NewStyle().
-		Padding(0, 1).
+		Padding(0, 0).
+		Background(ColorBgDark).
 		Width(m.width).
 		Height(m.height)
 	
@@ -124,7 +113,8 @@ func (m *OverviewPaneModel) View() string {
 
 func (m *OverviewPaneModel) renderQuickActions() string {
     boxStyle := BorderedBoxStyle.
-        Padding(0, 1).
+        // Padding(0, 1).
+        Padding(0, 0).
         Width((m.width - 8) / 2)
 
     lines := []string{
@@ -144,7 +134,7 @@ func (m *OverviewPaneModel) renderResourceUsage() string {
         Width((m.width - 8) / 2)
 
     lines := []string{
-        SectionTitleStyle.Render("Resource Usage (Live)"),
+        SectionTitleStyle.Render("Resource Usage"),
     }
     if m.stats != nil {
         // CPU
@@ -176,10 +166,15 @@ func (m *OverviewPaneModel) renderResourceUsage() string {
         }
     } else {
         lines = append(lines,
-            lipgloss.NewStyle().Foreground(ColorMuted).Render("Loading stats..."),
+            lipgloss.NewStyle().
+            Foreground(ColorMuted).
+            Background(ColorBgDark).
+            Render("Loading stats..."),
         )
     }
-    return boxStyle.Render(strings.Join(lines, "\n"))
+    return lipgloss.NewStyle().
+    Background(ColorBgDark).
+    Render(boxStyle.Render(strings.Join(lines, "\n")))
 }
 
 func (m *OverviewPaneModel) renderNetwork() string {
@@ -252,23 +247,23 @@ func (m *OverviewPaneModel) renderEmpty() string {
 func (m *OverviewPaneModel) formatStatus(status string) string {
 	switch strings.ToLower(status) {
 	case "running":
-		return StatusRunningStyle.Render("[✓] Running")
+		return StatusRunningStyle.Render(" [✓] Running")
 	case "exited":
-		return StatusStoppedStyle.Render("[x] Exited")
+		return StatusStoppedStyle.Render(" [x] Exited")
 	case "paused":
-		return StatusPausedStyle.Render("[ ] Paused")
+		return StatusPausedStyle.Render(" [ ] Paused")
 	default:
-		return ValueStyle.Render(fmt.Sprintf("[ ] %s", status))
+		return ValueStyle.Render(fmt.Sprintf(" [ ] %s", status))
 	}
 }
 
 func (m *OverviewPaneModel) formatHealthStatus(health bool) string {
 	switch health {
 	case true:
-		return StatusRunningStyle.Render("[✓] Healthy")
+		return StatusRunningStyle.Render(" [✓] Healthy")
 	case false:
-		return StatusStoppedStyle.Render("[x] Unhealthy")
+		return StatusStoppedStyle.Render(" [x] Unhealthy")
 	default:
-		return StatusPausedStyle.Render("[ ] Other")
+		return StatusPausedStyle.Render(" [ ] Other")
 	}
 }

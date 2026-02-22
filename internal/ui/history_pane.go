@@ -82,13 +82,10 @@ func (m *HistoryPaneModel) renderHistory() string {
 
 	var b strings.Builder
 	
-	sectionStyle := lipgloss.NewStyle().
-		Foreground(ColorPrimary).
-		Padding(0, 1).
-		Bold(true)
+	sectionStyle := SectionTitleStyle
 	
 	b.WriteString(sectionStyle.Render("━━━━━━━━━━━━━━━━ Recent Events ━━━━━━━━━━━━━━━━"))
-	b.WriteString("\n\n")
+	b.WriteString("\n")
 	
 	for _, entry := range m.history.History {
 		idStr := strconv.Itoa(entry.ID)

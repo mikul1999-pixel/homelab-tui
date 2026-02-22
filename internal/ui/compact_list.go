@@ -132,10 +132,20 @@ func (m *CompactListModel) View() string {
 
 func (m *CompactListModel) renderContainerRow(container api.Container, selected bool) string {
 	// Status dot
+	defaultDot := lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorBgDark).
+		Render("-")
 	statusDot := m.getStatusDot(container.Status)
 	
 	// Container name (truncated)
 	name := TruncateString(container.Name, m.width-2)
+
+	// Whitespace
+	gap := lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorBgDark).
+		Render(" ")
 	
 	var style lipgloss.Style
 	if selected {
@@ -143,21 +153,21 @@ func (m *CompactListModel) renderContainerRow(container api.Container, selected 
 			MarginBottom(1).
 			Width(m.width - 3)
 		
-		return statusDot + style.Render(name)
+		return statusDot + gap + style.Render(name)
 	}
 	
 	style = DefaultContainerStyle.
 		MarginBottom(1).
 		Width(m.width - 3)
 	
-	return statusDot + style.Render(name)
+	return defaultDot + gap + style.Render(name)
 }
 
 func (m *CompactListModel) getStatusDot(status string) string {
 	statusLower := strings.ToLower(status)
 	switch statusLower {
 	case "running":
-		return StatusRunningStyle.Render("✓")
+		return StatusRunningStyle.Render("•")
 	case "exited":
 		return StatusStoppedStyle.Render("x")
 	case "paused":
